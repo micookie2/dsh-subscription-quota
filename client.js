@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
     const z = require('zod')
     const h = React.createElement
     const { useEffect, useRef, useState } = React
-    const BUILD = 'v0.1.15'
+    const BUILD = 'v0.1.17'
     // The panel id keys both the left-menu row and the `main` body, so it must be unique per install.
     const PANEL_ID = 'subscription-quota'
     // The right-dock tab type; `sidebarRight.openTab` addresses the tab by this kind.
