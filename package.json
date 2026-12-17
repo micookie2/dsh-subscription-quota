@@ -1,6 +1,6 @@
 {
   "name": "dsh-subscription-quota",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "description": "Quota dashboard for GLM, MiniMax, Kimi Code, OpenCode Go and Volcengine Coding Plans in the DSH right sidebar, with multi-account management and reuse of DSH model credentials.",
   "icon": "icon.svg",
   "type": "module",

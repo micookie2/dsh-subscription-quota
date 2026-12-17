@@ -248,10 +248,11 @@ test('The design system follows the reference tokens', async () => {
   assert.match(source, /ink: INK/, 'solid controls use the ink token')
   assert.match(source, /onInk: ON_INK/, 'ink controls invert their text color')
 
-  // Headroom gradients: cobalt, violet, amber.
-  assert.match(source, /#2563eb, #3b82f6/, 'ample headroom uses the cobalt gradient')
-  assert.match(source, /#7c3aed, #8b5cf6/, 'mid headroom uses the violet gradient')
-  assert.match(source, /#d97706, #f59e0b/, 'tight headroom uses the amber gradient')
+  // Headroom scale: green while there is plenty, then blue, orange and red as it tightens.
+  assert.match(source, /min: 75, tone: '#16a34a'/, 'ample headroom is green')
+  assert.match(source, /min: 50, tone: '#2563eb'/, 'the second band is blue')
+  assert.match(source, /min: 25, tone: '#ea580c'/, 'the third band is orange')
+  assert.match(source, /min: 0, tone: '#dc2626'/, 'the tightest band is red')
 
   // Unused track is a diagonal hatch; the card header's status dot is leaf green; figures are tabular.
   assert.match(source, /repeating-linear-gradient\(-45deg/, 'the unused track is hatched')
@@ -271,6 +272,87 @@ test('The design system follows the reference tokens', async () => {
   // segment it was painted with the inverted text colour — invisible on the light pill.
   assert.doesNotMatch(source, /sqDot:/, 'filter segments carry no redundant status dot')
   assert.doesNotMatch(source, /providerTone|overallTone/, 'and no unused tone helpers remain')
+})
+
+test('A window runs green, blue, orange and red as its remaining headroom tightens', async () => {
+  // One card, four windows: each lands in a different band of the headroom scale.
+  const windows = [80, 60, 30, 10].map((percent, index) => ({ id: `w${index}`, label: `${percent}%窗口`, remainingPercent: percent }))
+  const seeded = {
+    accounts: [{ id: 'a1', provider: 'glm', title: 'GLM', enabled: true, options: { region: 'cn' }, credentialSource: 'plugin' }],
+    discovered: [], refreshMinutes: 5,
+    snapshots: [{ accountId: 'a1', status: 'ok', plan: 'pro', fetchedAt: '2026-12-04T05:00:00.000Z',
+      pools: [{ id: 'p', label: 'Coding', windows }] }],
+  }
+  const app = statefulBoot(seeded)
+  await app.mount()
+  const host = Object.fromEntries(['list', 'refresh', 'saveAccount', 'removeAccount', 'importAccount', 'probe', 'testAccount']
+    .map(name => [name, async () => ({ ok: true, value: {} })]))
+  const els = app.render(host)
+
+  // The filled part of each bar is the progressbar's only child.
+  const fills = els.filter(element => element.props?.role === 'progressbar')
+    .map(bar => bar.children?.[0]?.props?.style?.background)
+  assert.deepEqual(fills, [
+    'linear-gradient(90deg, #15803d, #22c55e)',
+    'linear-gradient(90deg, #1d4ed8, #3b82f6)',
+    'linear-gradient(90deg, #c2410c, #f97316)',
+    'linear-gradient(90deg, #b91c1c, #ef4444)',
+  ], 'each band paints its own gradient')
+
+  // The percentage beside each bar carries the same band, pulled toward the label ink so it keeps
+  // its contrast in either theme instead of being a raw mid-tone hue.
+  const textOf = node => (node === null || node === undefined ? ''
+    : typeof node === 'string' || typeof node === 'number' ? String(node)
+      : Array.isArray(node) ? node.map(textOf).join('')
+        : typeof node === 'object' ? textOf(node.children) : '')
+  const figures = els.filter(element => typeof element.props?.style?.color === 'string'
+    && element.props.style.color.startsWith('color-mix'))
+  assert.deepEqual(figures.map(textOf), ['剩余 80%', '剩余 60%', '剩余 30%', '剩余 10%'], 'every figure is tinted')
+  assert.deepEqual(figures.map(element => element.props.style.color), [
+    'color-mix(in srgb, #16a34a 70%, var(--dsw-alias-label-primary, #18181b))',
+    'color-mix(in srgb, #2563eb 70%, var(--dsw-alias-label-primary, #18181b))',
+    'color-mix(in srgb, #ea580c 70%, var(--dsw-alias-label-primary, #18181b))',
+    'color-mix(in srgb, #dc2626 70%, var(--dsw-alias-label-primary, #18181b))',
+  ], 'the figure follows its band')
+})
+
+test('The headroom colour means the same thing under 显示剩余量 and 显示用量', async () => {
+  // The plugin-wide switch flips the figure and the bar length, never the health they report: a
+  // window at 20% left is the same shade of red whether it reads 剩余 20% or 已用 80%.
+  const windows = [80, 30].map((percent, index) => ({ id: `w${index}`, label: `窗口${index}`, remainingPercent: percent }))
+  const base = {
+    accounts: [{ id: 'a1', provider: 'glm', title: 'GLM', enabled: true, options: { region: 'cn' }, credentialSource: 'plugin' }],
+    discovered: [], refreshMinutes: 5,
+    snapshots: [{ accountId: 'a1', status: 'ok', plan: 'pro', fetchedAt: '2026-12-04T05:00:00.000Z',
+      pools: [{ id: 'p', label: 'Coding', windows }] }],
+  }
+  const renderWith = async showUsed => {
+    const app = statefulBoot({ ...base, showUsed })
+    await app.mount()
+    const els = app.render({})
+    const bars = els.filter(element => element.props?.role === 'progressbar').map(bar => ({
+      width: bar.children?.[0]?.props?.style?.width,
+      fill: bar.children?.[0]?.props?.style?.background,
+    }))
+    const textOf = node => (node === null || node === undefined ? ''
+      : typeof node === 'string' || typeof node === 'number' ? String(node)
+        : Array.isArray(node) ? node.map(textOf).join('')
+          : typeof node === 'object' ? textOf(node.children) : '')
+    const figures = els.filter(element => typeof element.props?.style?.color === 'string'
+      && element.props.style.color.startsWith('color-mix'))
+      .map(element => ({ text: textOf(element), color: element.props.style.color }))
+    return { bars, figures }
+  }
+  const remaining = await renderWith(false)
+  const used = await renderWith(true)
+
+  // Only the reading follows the switch; the band it is painted with does not move.
+  assert.deepEqual(remaining.bars.map(bar => bar.width), ['80%', '30%'], '剩余 mode draws the remaining share')
+  assert.deepEqual(used.bars.map(bar => bar.width), ['20%', '70%'], '已用 mode draws the consumed share')
+  assert.deepEqual(used.bars.map(bar => bar.fill), remaining.bars.map(bar => bar.fill), 'the fill colour is identical in both modes')
+  assert.deepEqual(remaining.figures.map(figure => figure.text), ['剩余 80%', '剩余 30%'])
+  assert.deepEqual(used.figures.map(figure => figure.text), ['已用 20%', '已用 70%'])
+  assert.deepEqual(used.figures.map(figure => figure.color), remaining.figures.map(figure => figure.color), 'the figure colour is identical in both modes')
 })
 
 test('The card header uses an edit icon and keeps debug out of the card', async () => {
@@ -998,11 +1080,16 @@ function optionLabelsOf(app, host, label) {
   return labels
 }
 
-test('A successful test fetch shows a preview and the raw remote payload', async () => {
+/**
+ * Drive the form's dry-run fetch and hand back the rendered panel.
+ * @param showUsed - the plugin-wide switch the seeded dataset carries.
+ */
+async function runTestFetch(showUsed = false) {
   const seeded = {
     accounts: [{ id: 'a1', provider: 'glm', title: 'GLM', enabled: true, options: { region: 'cn' }, credentialSource: 'plugin' }],
     discovered: [], refreshMinutes: 5,
     snapshots: [{ accountId: 'a1', status: 'ok', plan: 'Pro', fetchedAt: '2026-12-04T05:00:00.000Z', pools: [] }],
+    showUsed,
   }
   const app = statefulBoot(seeded, { view: 'form' })
   await app.mount()
@@ -1023,8 +1110,11 @@ test('A successful test fetch shows a preview and the raw remote payload', async
   assert.ok(button, 'the form offers a test fetch')
   await button.props.onClick()
   app.render(host)
+  return { app, host, text: flatText(app.els[app.els.length - 1]) }
+}
 
-  const text = flatText(app.els[app.els.length - 1])
+test('A successful test fetch shows a preview and the raw remote payload', async () => {
+  const { app, host, text } = await runTestFetch()
   assert.match(text, /测试成功/, 'the verdict is shown')
   assert.match(text, /预览/, 'the result is previewed as a card')
   assert.match(text, /剩余 62%/, 'the preview carries the parsed figure')
@@ -1033,8 +1123,16 @@ test('A successful test fetch shows a preview and the raw remote payload', async
   // The raw block is collapsed until asked for, so the panel stays readable.
   assert.doesNotMatch(text, /"remainingPercent"/, 'the payload starts collapsed')
   app.els.find(element => element.type === 'button' && element.props['aria-label'] === '展开原文').props.onClick()
-  app.render(app.host)
+  app.render(host)
   assert.match(flatText(app.els[app.els.length - 1]), /"remainingPercent"/, 'expanding reveals the exact payload')
+})
+
+test('The dry-run preview honours the same 剩余/已用 switch as the cards', async () => {
+  // "预览：保存后卡片将显示成这样" has to be true: under 显示用量 the preview reads 已用 38%,
+  // not the 剩余 62% the card would never show.
+  const { text } = await runTestFetch(true)
+  assert.match(text, /已用 38%/, 'the preview follows the switch')
+  assert.doesNotMatch(text, /剩余 62%/, 'and does not fall back to the remaining reading')
 })
 
 test('Every component the panel renders is defined', () => {

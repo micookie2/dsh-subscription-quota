@@ -23,6 +23,7 @@
 
 - **Non-intrusive Right Sidebar**: Docks neatly alongside the active conversation in DeepSeek Harness (DSH), with per-card and global collapse controls.
 - **Multi-Provider & Multi-Account**: Aggregates Zhipu GLM, MiniMax, Kimi Code, OpenCode Go, and Volcengine Ark with provider filter tabs, flexible sorting (default, lowest remaining, highest remaining, name), and a global Remaining / Consumed toggle.
+- **Four-Tier Headroom Colors**: Progress bars and percentages are graded by remaining share — ≥75% green, ≥50% blue, ≥25% orange, below 25% red. The Remaining / Consumed toggle only flips the reading and the bar length; the color always follows the remaining share, so the two views never contradict each other.
 - **DSH Credential Reuse**: Discovers existing DSH model routes and reuses their `apiKeyEnv` references without copying secrets; manually entered keys are stored in the DSH credential service and never sent back to the browser.
 - **Dry-Run Testing & Stale Fallback**: Test credentials with a read-only preview before saving; failed refreshes preserve the last valid snapshot with a stale indicator.
 

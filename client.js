@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
     const z = require('zod')
     const h = React.createElement
     const { useEffect, useRef, useState } = React
-    const BUILD = 'v0.1.17'
+    const BUILD = 'v0.1.18'
     // The panel id keys both the left-menu row and the `main` body, so it must be unique per install.
     const PANEL_ID = 'subscription-quota'
     // The right-dock tab type; `sidebarRight.openTab` addresses the tab by this kind.
@@ -86,7 +86,6 @@ window.__ModuleLoader__.load({
       warn: 'var(--dsw-alias-state-warn-primary, #9a6700)',
       ok: 'var(--dsw-alias-state-success-primary, #1a7f37)',
     }
-    /** Headroom fill: cobalt when ample, violet mid, amber when tightening. */
     /**
      * Hover handlers for a bare <button> trigger.
      *
@@ -102,10 +101,39 @@ window.__ModuleLoader__.load({
       onMouseEnter: event => { if (!disabled) event.currentTarget.style.background = 'var(--dsw-alias-interactive-bg-hover, rgba(24,24,27,0.06))' },
       onMouseLeave: event => { if (!disabled) event.currentTarget.style.background = base },
     })
+    /**
+     * Headroom scale: green while a window still has plenty, then blue, orange and red as it tightens.
+     *
+     * The band is keyed on the *remaining* share, never the displayed one, so a card reads the same
+     * health under the 剩余/已用 switch. The cuts sit on clean quarters (75/50/25) so the four bands
+     * split the range evenly: a colour change always means the same amount of headroom left.
+     */
+    const LEVELS = [
+      { min: 75, tone: '#16a34a', fill: ['#15803d', '#22c55e'] },
+      { min: 50, tone: '#2563eb', fill: ['#1d4ed8', '#3b82f6'] },
+      { min: 25, tone: '#ea580c', fill: ['#c2410c', '#f97316'] },
+      { min: 0, tone: '#dc2626', fill: ['#b91c1c', '#ef4444'] },
+    ]
+    // A window with no figure carries no level at all: callers paint it neutral instead of guessing.
+    const levelFor = percent => (typeof percent === 'number' && Number.isFinite(percent)
+      ? LEVELS.find(level => percent >= level.min)
+      : undefined)
+    /** Progress-bar fill: a two-stop gradient in the band's own hue. */
     const fillFor = percent => {
-      if (percent === undefined || percent >= 70) return 'linear-gradient(90deg, #2563eb, #3b82f6)'
-      if (percent >= 45) return 'linear-gradient(90deg, #7c3aed, #8b5cf6)'
-      return 'linear-gradient(90deg, #d97706, #f59e0b)'
+      const level = levelFor(percent)
+      return level ? `linear-gradient(90deg, ${level.fill[0]}, ${level.fill[1]})` : C.idle
+    }
+    /**
+     * The same band as a text colour, for the percentage beside each bar and on a folded card.
+     *
+     * The hue is pulled toward the label ink, which is the one channel the host flips between
+     * themes: it darkens the green/blue/orange/red on the light card and lightens it on the dark
+     * one, so the figure keeps its contrast instead of glaring or muddying. `color-mix` is already
+     * how the panel follows the host theme (see `mix`), so this stays within that system.
+     */
+    const toneFor = percent => {
+      const level = levelFor(percent)
+      return level ? `color-mix(in srgb, ${level.tone} 70%, ${INK})` : C.sub
     }
     /** Unused track: a barely-there diagonal hatch built from the theme separator tint. */
     const HATCH = `repeating-linear-gradient(-45deg, ${C.borderSoft} 0 3px, transparent 3px 7px)`
@@ -571,7 +599,9 @@ window.__ModuleLoader__.load({
       return h('div', { style: S.win },
         h('div', { style: S.rowTop },
           h('span', { style: { color: C.text, fontWeight: 500 } }, item.label),
-          h('span', { style: { ...S.metaInline, fontWeight: 600, color: C.text } }, left)),
+          // The figure carries the band's own tone, so the scale is readable from the number even
+          // before the eye reaches the bar. No figure means no level, so it keeps the label colour.
+          h('span', { style: { ...S.metaInline, fontWeight: 600, color: shown === undefined ? C.text : toneFor(remaining) } }, left)),
         // The bar always draws the figure it is labelled with, so the filled part matches the number
         // above it; the hatched track is simply what is left over.
         h('div', { style: S.bar, role: 'progressbar', 'aria-label': `${item.label}${showUsed ? '已用' : '剩余'}额度`, 'aria-valuenow': shown === undefined ? 0 : Math.round(shown), 'aria-valuemin': 0, 'aria-valuemax': 100 },
@@ -867,7 +897,7 @@ window.__ModuleLoader__.load({
               // The folded line follows the same switch as the rows below it, otherwise collapsing a
               // card would silently change which of the two readings the user is looking at.
               h('span', { style: S.metaInline }, `${tightest.pool.label} · ${tightest.window.label} ${showUsed ? '已用' : '剩余'}`),
-              h('span', { style: { ...S.foldValue, color: fillFor(tightest.window.remainingPercent) } }, `${Math.round(shownPercent(tightest.window, showUsed))}%`),
+              h('span', { style: { ...S.foldValue, color: toneFor(tightest.window.remainingPercent) } }, `${Math.round(shownPercent(tightest.window, showUsed))}%`),
             ]
             : h('span', { style: S.metaInline }, snapshot?.error ? '查询失败' : '暂无余量数据'),
           snapshot?.error && h('span', { style: { ...S.metaInline, color: C.danger } }, snapshot.error.message)),
@@ -913,7 +943,7 @@ window.__ModuleLoader__.load({
         }, reveal ? '隐藏' : '显示'),
       )
     }
-    function AccountForm({ initial, snapshot, onCancel, onSave, onRemove, onProbe, onTest, busy, error }) {
+    function AccountForm({ initial, snapshot, onCancel, onSave, onRemove, onProbe, onTest, busy, error, showUsed = false }) {
       const formRef = useRef(null)
       const [provider, setProvider] = useState(initial?.provider || 'glm')
       const [title, setTitle] = useState(initial?.title || '')
@@ -1127,7 +1157,9 @@ window.__ModuleLoader__.load({
                     style: S.previewWin, key: `${pool.id}-${window.id}`,
                   },
                     h('div', { style: { ...S.help, fontWeight: 600 } }, `${pool.label} · ${window.label}`),
-                    h(WindowRow, { key: 'row', item: window }))))),
+                    // The preview promises what the card will show, so it honours the same
+                    // 剩余/已用 switch as the cards behind it.
+                    h(WindowRow, { key: 'row', item: window, showUsed }))))),
             ]
             : [
               h('div', { style: S.error, key: 'failure' },
@@ -1433,7 +1465,7 @@ window.__ModuleLoader__.load({
           h('span', null, error),
           view === 'accounts' && Button({ label: '重试', compact: true, onClick: () => { setError(''); void load() } }, '重试')),
         view === 'form'
-          ? h(AccountForm, { key: `${formSeq}-${editing?.id ?? 'new'}`, initial: editing, snapshot: editing ? snapshots[editing.id] : undefined, busy: busy.form, error, onCancel: () => { setView('accounts'); setEditing(undefined); setError('') }, onSave: request => mutate('saveAccount', request), onRemove: id => mutate('removeAccount', { id }), onProbe: probe, onTest: request => api.testAccount(request) })
+          ? h(AccountForm, { key: `${formSeq}-${editing?.id ?? 'new'}`, initial: editing, snapshot: editing ? snapshots[editing.id] : undefined, busy: busy.form, error, showUsed, onCancel: () => { setView('accounts'); setEditing(undefined); setError('') }, onSave: request => mutate('saveAccount', request), onRemove: id => mutate('removeAccount', { id }), onProbe: probe, onTest: request => api.testAccount(request) })
           : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
             loading && data === null && h('div', { style: S.loadingBox },
               h(Spinner, { size: 24, label: '正在读取订阅配置' }),
